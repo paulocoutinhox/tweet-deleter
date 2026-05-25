@@ -9,6 +9,9 @@ from tweet_deleter.state.token_store import TokenStore
 from tweet_deleter.twitter.client import TwitterClient
 from tweet_deleter.ui.components import format_tweet_meta, kind_badge, render_flash
 
+# account-level errors that abort a bulk operation, since every further call would fail too.
+_FATAL_STATUS = {401, 402, 403, 429}
+
 
 def render_tweets(settings, session):
     service = _build_service(settings, session)
@@ -78,7 +81,7 @@ def _load_page_if_needed(session, service):
         try:
             page = service.fetch_page(session.search_query, session.current_token())
         except tweepy.TweepyException as error:
-            st.error(f"Could not load tweets: {error}")
+            st.error(_api_error_message(error) or f"Could not load tweets: {error}")
             return
 
     session.set_current_page(page)
@@ -135,12 +138,8 @@ def _render_pagination(session):
 def _delete_one(session, service, tweet_id):
     try:
         deleted = service.delete(tweet_id)
-    except tweepy.TooManyRequests as error:
-        session.set_flash("warning", f"X rate limit reached.{_rate_limit_hint(error)}")
-        st.rerun()
-        return
     except tweepy.TweepyException as error:
-        session.set_flash("error", f"Could not delete tweet: {error}")
+        session.set_flash("error", _api_error_message(error) or f"Could not delete tweet: {error}")
         st.rerun()
         return
 
@@ -157,13 +156,14 @@ def _delete_selected(session, service, selected):
     progress = st.progress(0.0, text="Deleting selected tweets…")
     total = len(selected)
 
-    deleted, failed, limit_error = _delete_with_progress(service, selected, progress, total)
+    deleted, failed, fatal_error = _delete_with_progress(service, selected, progress, total)
 
     # the deleted ones are gone, so refresh the page regardless of how the batch ended.
     session.mark_reload()
 
-    if limit_error is not None:
-        session.set_flash("warning", f"Deleted {len(deleted)} tweets, then hit X's rate limit.{_rate_limit_hint(limit_error)}")
+    if fatal_error is not None:
+        reason = _api_error_message(fatal_error) or str(fatal_error)
+        session.set_flash("warning", f"Deleted {len(deleted)} tweets, then stopped. {reason}")
     elif failed:
         session.set_flash("warning", f"Deleted {len(deleted)} tweets, {len(failed)} could not be deleted.")
     else:
@@ -175,24 +175,25 @@ def _delete_selected(session, service, selected):
 def _delete_with_progress(service, selected, progress, total):
     deleted = []
     failed = []
-    limit_error = None
+    fatal_error = None
 
     for index, tweet_id in enumerate(selected, start=1):
-        # a rate limit aborts the batch, since every further call would fail too.
         try:
             if service.delete(tweet_id):
                 deleted.append(tweet_id)
             else:
                 failed.append(tweet_id)
-        except tweepy.TooManyRequests as error:
-            limit_error = error
-            break
-        except tweepy.TweepyException:
+        except tweepy.TweepyException as error:
+            # account-level errors abort the batch, anything else just skips that tweet.
+            if _status_code(error) in _FATAL_STATUS:
+                fatal_error = error
+                break
+
             failed.append(tweet_id)
 
         progress.progress(index / total, text=f"Deleting selected tweets… ({index}/{total})")
 
-    return deleted, failed, limit_error
+    return deleted, failed, fatal_error
 
 
 def _rate_limit_hint(error):
@@ -216,6 +217,30 @@ def _reset_seconds(error):
         return None
 
     return max(0, int(reset) - int(time.time()))
+
+
+def _api_error_message(error):
+    status = _status_code(error)
+
+    if status == 401:
+        return "Your X session is no longer valid. Log out and sign in again."
+
+    if status == 402:
+        return "Your X API project is out of credits. Check your plan and usage in the X Developer Portal."
+
+    if status == 403:
+        return "Your X API project is not entitled to this request (full-archive search needs Pro or Enterprise access)."
+
+    if status == 429:
+        return f"X rate limit reached.{_rate_limit_hint(error)}"
+
+    return None
+
+
+def _status_code(error):
+    response = getattr(error, "response", None)
+
+    return response.status_code if response is not None else None
 
 
 def _page_summary(session, tweets, selected_count):

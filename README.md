@@ -1,14 +1,10 @@
 <p align="center">
-    🗑️
-    <br>
-    <br>
-    Streamlit app to review and delete your X (Twitter) tweets in bulk or one by one 🧹
-    <br>
+    <img width="240" src="extras/images/logo.png" alt="Tweet Deleter Logo">
 </p>
 
-<br>
-
 # Tweet Deleter
+
+[![Build](https://github.com/paulocoutinhox/tweet-deleter/actions/workflows/build.yml/badge.svg)](https://github.com/paulocoutinhox/tweet-deleter/actions/workflows/build.yml)
 
 A simple **Streamlit** application to sign in with your **X (Twitter)** account, list your tweets (optionally filtered by a search term), select the ones you want, and delete them — in bulk or individually.
 
@@ -23,12 +19,12 @@ A simple **Streamlit** application to sign in with your **X (Twitter)** account,
 
 ## Requirements
 
-- **Python** 3.9+
+- **Python** 3.12
 - An **X (Twitter) developer account** with an App configured for OAuth 2.0 (see below)
 
 ## 🔑 X Developer Credentials
 
-The app reads three values from the environment. You obtain them from the [X Developer Portal](https://developer.x.com):
+The app reads four values from the environment. You obtain them from the [X Developer Portal](https://developer.x.com):
 
 1. Open **Developer Portal → Apps** and create (or select) an **App** inside a Project.
 2. Open the App's **User authentication settings → Set up**:
@@ -37,13 +33,14 @@ The app reads three values from the environment. You obtain them from the [X Dev
    - **Callback URI / Redirect URL:** `http://localhost:8501`.
    - **Website URL:** any valid URL.
    - Save.
-3. Open the **Keys and tokens** tab → **OAuth 2.0 Client ID and Client Secret**, then copy:
-   - **Client ID** → `TWITTER_CLIENT_ID`
-   - **Client Secret** → `TWITTER_CLIENT_SECRET`
+3. Open the **Keys and tokens** tab and copy:
+   - **OAuth 2.0 Client ID** → `TWITTER_CLIENT_ID`
+   - **OAuth 2.0 Client Secret** → `TWITTER_CLIENT_SECRET`
+   - **Bearer Token** → `TWITTER_BEARER_TOKEN`
 
 The app requests the scopes `tweet.read`, `tweet.write`, `users.read`, and `offline.access`.
 
-> **Note:** Listing and searching tweets rely on X API read endpoints, which may require a paid API tier. Deleting your own tweets is available on the free tier.
+> **Note:** Listing your timeline and deleting your own tweets work on the free tier. **Search uses the full-archive endpoint**, which requires **Pro or Enterprise** API access and consumes your project's credits.
 
 ## ⚙️ Configuration
 
@@ -53,6 +50,7 @@ Create a `.env` file in the project root (it is loaded automatically):
 TWITTER_CLIENT_ID=your-client-id
 TWITTER_CLIENT_SECRET=your-client-secret
 TWITTER_REDIRECT_URI=http://localhost:8501
+TWITTER_BEARER_TOKEN=your-bearer-token
 ```
 
 | Variable | Description |
@@ -60,6 +58,7 @@ TWITTER_REDIRECT_URI=http://localhost:8501
 | `TWITTER_CLIENT_ID` | OAuth 2.0 Client ID from the X App |
 | `TWITTER_CLIENT_SECRET` | OAuth 2.0 Client Secret from the X App |
 | `TWITTER_REDIRECT_URI` | Must match the Callback URI registered in the X App exactly |
+| `TWITTER_BEARER_TOKEN` | App-only Bearer Token, used by the full-archive search |
 
 ## 🚀 Getting Started
 
@@ -106,7 +105,7 @@ The app opens at `http://localhost:8501`. Click **Login with X**, authorize the 
 ## 🧠 How It Works
 
 - **Authentication** uses OAuth 2.0 with PKCE. The pending authorization is kept in the server process keyed by the OAuth `state`, so the PKCE verifier survives the browser redirect.
-- **Listing** uses the user timeline endpoint when the search box is empty, and the recent-search endpoint scoped to `from:<you> <query>` when a term is provided.
+- **Listing** uses the user timeline endpoint when the search box is empty; **search** uses the full-archive endpoint (app-only Bearer Token) scoped to `from:<you> <query>`, covering your whole history since 2006.
 - **Pagination** is cursor-based, 100 tweets per page, with a token history so *Previous* and *Next* both work.
 - **Deletion** runs per tweet, reporting a summary (including partial failures) after each operation.
 
